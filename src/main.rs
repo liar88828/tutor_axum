@@ -1,11 +1,11 @@
-use std::fmt::format;
-
 use axum::{
     Json, Router,
     extract::{Path, Query},
+    http::StatusCode,
+    response::{AppendHeaders, IntoResponse},
     routing::{get, post},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 
 async fn get_user() -> String {
@@ -15,8 +15,26 @@ async fn get_profile() -> String {
     String::from("Profile")
 }
 
-async fn detail_user(Path(id): Path<i32>) -> String {
-    format!("user detail from id {}", id)
+// async fn detail_user(Path(id): Path<i32>) -> impl IntoResponse {
+//     if id == 100 {
+//         return (StatusCode::OK, format!("user detail from id {}", id));
+//     } else {
+//         return (StatusCode::NOT_FOUND, format!("not found "));
+//     }
+// }
+
+// async fn detail_user(Path(id): Path<i32>) -> Json<User> {
+async fn detail_user(Path(id): Path<i32>) -> impl IntoResponse {
+    let email = format!("jhone{id}@gmail.com");
+    let user = User {
+        email: String::from(email),
+        name: String::from("Jhone Doe"),
+    };
+    return (
+        StatusCode::CREATED,
+        AppendHeaders([("x-api-version", "v1"), ("x-powered-by", "jhone doe")]),
+        Json(user),
+    );
 }
 
 #[derive(Deserialize)]
@@ -31,13 +49,17 @@ async fn index_user(Query(pagination): Query<Pagination>) -> String {
         pagination.page, pagination.size,
     )
 }
-#[derive(Deserialize)]
+
+#[derive(Deserialize, Serialize)]
 struct User {
     name: String,
     email: String,
 }
-async fn create_user(Json(payload): Json<User>) -> String {
-    format!("User {} create with email {} ", payload.name, payload.email)
+async fn create_user(Json(payload): Json<User>) -> (StatusCode, String) {
+    (
+        StatusCode::CREATED,
+        format!("User {} create with email {} ", payload.name, payload.email),
+    )
 }
 
 #[tokio::main]
@@ -47,6 +69,7 @@ async fn main() {
     let app_router = Router::new()
         .route("/", post(create_user))
         .route("/pagination", get(index_user))
+        // .route("/{id}", get(detail_user))
         .route("/{id}", get(detail_user))
         .route("/", get(get_user))
         .route("/profile", get(get_profile));
