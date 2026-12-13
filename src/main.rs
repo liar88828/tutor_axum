@@ -1,3 +1,5 @@
+mod error;
+
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -9,6 +11,10 @@ use dotenv::var;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
+
+use crate::error::AppError;
+
+type AppResponse = Result<StatusCode, AppError>;
 
 #[derive(Clone)]
 struct AppState {
@@ -65,27 +71,23 @@ async fn list_task(State(app_state): State<AppState>) -> Json<Vec<Task>> {
     }
 }
 
-async fn delete_task(State(app_state): State<AppState>, Path(id): Path<i32>) -> impl IntoResponse {
+async fn delete_task(State(app_state): State<AppState>, Path(id): Path<i32>) -> AppResponse {
     let data_result = sqlx::query!("DELETE FROM tasks WHERE id = $1 ", id)
         .execute(&app_state.db)
-        .await;
+        .await?;
 
-    match data_result {
-        Ok(result) => {
-            if result.rows_affected() > 0 {
-                StatusCode::OK
-            } else {
-                StatusCode::NOT_FOUND
-            }
-        }
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    if data_result.rows_affected() > 0 {
+        Ok(StatusCode::OK)
+    } else {
+        Err(AppError::NotFound(format!("task with id {}", id)))
     }
 }
+
 async fn update_task(
     State(app_state): State<AppState>,
     Path(id): Path<i32>,
     Json(payload): Json<UpdateTask>,
-) -> impl IntoResponse {
+) -> AppResponse {
     let data_result = sqlx::query!(
         "UPDATE tasks 
     SET 
@@ -97,17 +99,12 @@ async fn update_task(
         id,
     )
     .execute(&app_state.db)
-    .await;
+    .await?;
 
-    match data_result {
-        Ok(result) => {
-            if result.rows_affected() > 0 {
-                StatusCode::OK
-            } else {
-                StatusCode::NOT_FOUND
-            }
-        }
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    if data_result.rows_affected() > 0 {
+        Ok(StatusCode::OK)
+    } else {
+        Err(AppError::NotFound(format!("task with id {}", id)))
     }
 }
 
