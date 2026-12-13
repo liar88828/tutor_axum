@@ -1,4 +1,10 @@
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get, routing::post};
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{delete, get, patch, post, put},
+};
 use dotenv::var;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -19,6 +25,13 @@ struct Task {
 struct CreateTask {
     title: String,
 }
+
+#[derive(Deserialize)]
+struct UpdateTask {
+    title: Option<String>,
+    completed: Option<bool>,
+}
+
 async fn create_task(
     State(app_state): State<AppState>,
     Json(payload): Json<CreateTask>,
@@ -52,6 +65,52 @@ async fn list_task(State(app_state): State<AppState>) -> Json<Vec<Task>> {
     }
 }
 
+async fn delete_task(State(app_state): State<AppState>, Path(id): Path<i32>) -> impl IntoResponse {
+    let data_result = sqlx::query!("DELETE FROM tasks WHERE id = $1 ", id)
+        .execute(&app_state.db)
+        .await;
+
+    match data_result {
+        Ok(result) => {
+            if result.rows_affected() > 0 {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            }
+        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+async fn update_task(
+    State(app_state): State<AppState>,
+    Path(id): Path<i32>,
+    Json(payload): Json<UpdateTask>,
+) -> impl IntoResponse {
+    let data_result = sqlx::query!(
+        "UPDATE tasks 
+    SET 
+        title = COALESCE($1, title),
+        completed = COALESCE($2, completed)
+    WHERE id = $3",
+        payload.title,
+        payload.completed,
+        id,
+    )
+    .execute(&app_state.db)
+    .await;
+
+    match data_result {
+        Ok(result) => {
+            if result.rows_affected() > 0 {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            }
+        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
 #[tokio::main]
 async fn main() {
     dotenv::dotenv().ok();
@@ -75,8 +134,10 @@ async fn main() {
 
     let app_state = AppState { db: db_pool };
     let app_router = Router::new()
-        .route("/", post(create_task))
         .route("/", get(list_task))
+        .route("/", post(create_task))
+        .route("/{id}", patch(update_task))
+        .route("/{id}", delete(delete_task))
         .with_state(app_state);
 
     let app = Router::new().nest("/tasks", app_router);
