@@ -7,7 +7,9 @@ use axum::{
     response::{AppendHeaders, IntoResponse},
     routing::{get, post},
 };
+use dotenv::var;
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 use tokio::{net::TcpListener, sync::Mutex};
 
 // async fn get_user(State(app_state): State<AppState>) -> Json<Vec<User>> {
@@ -29,17 +31,27 @@ async fn get_profile() -> String {
 // }
 
 // async fn detail_user(Path(id): Path<i32>) -> Json<User> {
-async fn detail_user(Path(id): Path<i32>) -> impl IntoResponse {
-    let email = format!("jhone{id}@gmail.com");
-    let user = User {
-        email: String::from(email),
-        name: String::from("Jhone Doe"),
-    };
-    return (
-        StatusCode::CREATED,
-        AppendHeaders([("x-api-version", "v1"), ("x-powered-by", "jhone doe")]),
-        Json(user),
-    );
+// async fn detail_user(Path(id): Path<i32>) -> impl IntoResponse {
+//     let email = format!("jhone{id}@gmail.com");
+//     let user = User {
+//         email: String::from(email),
+//         name: String::from("Jhone Doe"),
+//     };
+//     return (
+//         StatusCode::CREATED,
+//         AppendHeaders([("x-api-version", "v1"), ("x-powered-by", "jhone doe")]),
+//         Json(user),
+//     );
+// }
+
+async fn detail_user(State(app_state): State<AppState>, Path(id): Path<i32>) -> impl IntoResponse {
+    let (version,): (i32,) = sqlx::query_as("SELECT 1 as version")
+        .fetch_one(&app_state.db)
+        .await
+        .expect("FAILED to test connection");
+
+    let version = format!("Version {}", version);
+    return (StatusCode::OK, version);
 }
 
 #[derive(Deserialize)]
@@ -76,14 +88,24 @@ async fn create_user(
 #[derive(Clone)]
 struct AppState {
     users: Arc<Mutex<Vec<User>>>,
+    db: PgPool,
 }
 
 #[tokio::main]
 async fn main() {
+    dotenv::dotenv().ok();
+
+    let data_url = var("DATABASE_URL").expect("DATABASE mut be set");
+
+    let db_pool = PgPool::connect(&data_url)
+        .await
+        .expect("Can't Connect the database");
+
     // println!("Hello, world!");
 
     let app_state = AppState {
         users: Arc::new(Mutex::new(Vec::new())),
+        db: db_pool,
     };
     let app_router = Router::new()
         .route("/", post(create_user))
