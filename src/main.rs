@@ -1,5 +1,6 @@
 mod error;
 mod layers;
+mod migration;
 mod models;
 mod routes;
 mod state;
@@ -17,7 +18,10 @@ use tower::ServiceBuilder;
 use crate::{
     error::AppError,
     layers::customers::{middleware_v1, middleware_v2},
-    routes::task::{create_task, delete_task, list_task, update_task},
+    routes::{
+        auth::{login, register},
+        task::{create_task, delete_task, list_task, update_task},
+    },
     state::AppState,
 };
 
@@ -33,31 +37,33 @@ async fn main() {
         .await
         .expect("Can't Connect the database");
 
-    // sqlx::query(
-    //     "CREATE TABLE IF NOT EXISTS tasks (
-    //         id SERIAL PRIMARY KEY,
-    //         title TEXT NOT NULL,
-    //         completed BOOLEAN NOT NULL DEFAULT FALSE
-    //     )",
-    // )
-    // .execute(&db_pool)
-    // .await
-    // .expect("Can't initialize the tasks table");
+    migration::prepare_migration(&db_pool)
+        .await
+        .expect("Can't prepare database migration");
+    let app_state = AppState { db: db_pool };
 
     let app_layer = ServiceBuilder::new()
         .layer(middleware::from_fn(middleware_v1))
         .layer(middleware::from_fn(middleware_v2));
 
-    let app_state = AppState { db: db_pool };
-    let app_router = Router::new()
-        .route("/", get(list_task))
-        .route("/", post(create_task))
-        .route("/{id}", patch(update_task))
-        .route("/{id}", delete(delete_task))
-        .with_state(app_state)
-        .layer(app_layer);
+    pub fn task_routes() -> Router<AppState> {
+        Router::new()
+            .route("/", get(list_task))
+            .route("/", post(create_task))
+            .route("/{id}", patch(update_task))
+            .route("/{id}", delete(delete_task))
+    }
 
-    let app = Router::new().nest("/tasks", app_router);
+    pub fn auth_routes() -> Router<AppState> {
+        Router::new()
+            .route("/login", post(login))
+            .route("/register", post(register))
+    }
+
+    let app = Router::new()
+        .nest("/auth", auth_routes())
+        .nest("/tasks", task_routes().layer(app_layer))
+        .with_state(app_state);
 
     let listener = TcpListener::bind("localhost:4000").await.unwrap();
 

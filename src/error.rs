@@ -11,6 +11,9 @@ pub enum AppError {
 
     #[error("Resource not found : {0}")]
     NotFound(String),
+
+    #[error("invalid Login")]
+    InvalidLogin(),
 }
 #[derive(Serialize)]
 struct ErrorResponse {
@@ -39,6 +42,17 @@ impl IntoResponse for AppError {
                         // status: axum::http::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
                         status: 404,
                         message: format!("Resource not found: {}", error),
+                    },
+                )
+            }
+            AppError::InvalidLogin() => {
+                eprintln!("Invalid Login");
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorResponse {
+                        // status: axum::http::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
+                        status: 404,
+                        message: format!("Login failed"),
                     },
                 )
             }
