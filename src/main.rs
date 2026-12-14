@@ -2,15 +2,17 @@ mod error;
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Request, State},
     http::StatusCode,
-    response::IntoResponse,
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
     routing::{delete, get, patch, post, put},
 };
 use dotenv::var;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, time::Instant};
+use tower::ServiceBuilder;
 
 use crate::error::AppError;
 
@@ -108,6 +110,28 @@ async fn update_task(
     }
 }
 
+async fn middleware_v1(req: Request, next: Next) -> Response {
+    println!("Middleware 1");
+    println!("Middleware : sebelum request");
+    let response = next.run(req).await;
+
+    println!("Middleware : setelah request");
+    response
+}
+
+async fn middleware_v2(req: Request, next: Next) -> Response {
+    let current = Instant::now();
+    println!("Middleware 2");
+
+    let mut response = next.run(req).await;
+    // println!("latency: {:?}", current.elapsed());
+    let elapsed = format!("{:?}", current.elapsed());
+
+    response
+        .headers_mut()
+        .insert("x-response", elapsed.parse().unwrap());
+    response
+}
 #[tokio::main]
 async fn main() {
     dotenv::dotenv().ok();
@@ -129,13 +153,18 @@ async fn main() {
     // .await
     // .expect("Can't initialize the tasks table");
 
+    let app_layer = ServiceBuilder::new()
+        .layer(middleware::from_fn(middleware_v1))
+        .layer(middleware::from_fn(middleware_v2));
+
     let app_state = AppState { db: db_pool };
     let app_router = Router::new()
         .route("/", get(list_task))
         .route("/", post(create_task))
         .route("/{id}", patch(update_task))
         .route("/{id}", delete(delete_task))
-        .with_state(app_state);
+        .with_state(app_state)
+        .layer(app_layer);
 
     let app = Router::new().nest("/tasks", app_router);
 
