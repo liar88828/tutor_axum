@@ -1,3 +1,5 @@
+use std::fmt::DebugStruct;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -21,4 +23,9 @@ pub struct RegisterRequest {
 #[derive(Serialize)]
 pub struct LoginResponse {
     pub token: String,
+}
+
+#[derive(Clone)]
+pub struct UserContext {
+    pub username: String,
 }

@@ -14,6 +14,9 @@ pub enum AppError {
 
     #[error("invalid Login")]
     InvalidLogin(),
+
+    #[error("invalid Token")]
+    InvalidToken(),
 }
 #[derive(Serialize)]
 struct ErrorResponse {
@@ -48,11 +51,20 @@ impl IntoResponse for AppError {
             AppError::InvalidLogin() => {
                 eprintln!("Invalid Login");
                 (
-                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    axum::http::StatusCode::UNAUTHORIZED,
                     ErrorResponse {
-                        // status: axum::http::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                        status: 404,
+                        status: axum::http::StatusCode::UNAUTHORIZED.as_u16(),
                         message: format!("Login failed"),
+                    },
+                )
+            }
+            AppError::InvalidToken() => {
+                eprintln!("Invalid Token");
+                (
+                    axum::http::StatusCode::UNAUTHORIZED,
+                    ErrorResponse {
+                        status: axum::http::StatusCode::UNAUTHORIZED.as_u16(),
+                        message: format!("Token Failed"),
                     },
                 )
             }

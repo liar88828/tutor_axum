@@ -1,5 +1,5 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::StatusCode,
     routing::{delete, get, patch, post},
@@ -7,7 +7,10 @@ use axum::{
 
 use crate::{
     error::AppError,
-    models::task::{CreateTask, Task, UpdateTask},
+    models::{
+        auth::UserContext,
+        task::{CreateTask, Task, UpdateTask},
+    },
     state::AppState,
 };
 
@@ -15,13 +18,18 @@ type AppResponse = Result<StatusCode, AppError>;
 
 pub async fn create_task(
     State(app_state): State<AppState>,
+    Extension(user_context): Extension<UserContext>,
     Json(payload): Json<CreateTask>,
 ) -> Result<Json<Task>, (StatusCode, String)> {
-    let data_result =
-        sqlx::query_as("INSERT INTO tasks (title) VALUES ($1) RETURNING id, title, completed")
-            .bind(payload.title)
-            .fetch_one(&app_state.db)
-            .await;
+    let data_result = sqlx::query_as::<_, Task>(
+        "INSERT INTO tasks (title, completed, created_by) VALUES ($1, $2, $3) \
+         RETURNING id, title, completed, created_by, created_at, updated_at",
+    )
+    .bind(payload.title)
+    .bind(payload.completed)
+    .bind(user_context.username)
+    .fetch_one(&app_state.db)
+    .await;
 
     match data_result {
         Ok(task) => Ok(Json(task)),
@@ -35,15 +43,18 @@ pub async fn create_task(
     }
 }
 
-pub async fn list_task(State(app_state): State<AppState>) -> Json<Vec<Task>> {
-    let data_result = sqlx::query_as!(Task, "SELECT * FROM tasks ORDER BY id")
-        .fetch_all(&app_state.db)
-        .await;
+pub async fn list_task(State(app_state): State<AppState>) -> Result<Json<Vec<Task>>, StatusCode> {
+    let tasks = sqlx::query_as::<_, Task>(
+        "SELECT id, title, completed, created_by, created_at, updated_at FROM tasks ORDER BY id",
+    )
+    .fetch_all(&app_state.db)
+    .await
+    .map_err(|err| {
+        eprintln!("Database error: {err}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
-    match data_result {
-        Ok(tasks) => Json(tasks),
-        Err(_) => Json(Vec::new()),
-    }
+    Ok(Json(tasks))
 }
 
 pub async fn delete_task(State(app_state): State<AppState>, Path(id): Path<i32>) -> AppResponse {

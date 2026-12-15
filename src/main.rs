@@ -11,12 +11,13 @@ use axum::{
     middleware,
     routing::{delete, get, patch, post},
 };
-use dotenv::var;
+use dotenvy::var;
 use tokio::net::TcpListener;
 use tower::ServiceBuilder;
 
 use crate::{
     error::AppError,
+    layers::auth::validate_token,
     layers::customers::{middleware_v1, middleware_v2},
     routes::{
         auth::{login, register},
@@ -29,7 +30,7 @@ pub type AppResponse = Result<StatusCode, AppError>;
 
 #[tokio::main]
 async fn main() {
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
 
     let data_url = var("DATABASE_URL").expect("DATABASE_URL must be set");
 
@@ -42,9 +43,9 @@ async fn main() {
         .expect("Can't prepare database migration");
     let app_state = AppState { db: db_pool };
 
-    let app_layer = ServiceBuilder::new()
-        .layer(middleware::from_fn(middleware_v1))
-        .layer(middleware::from_fn(middleware_v2));
+    // let middleware_layer = ServiceBuilder::new()
+    //     .layer(middleware::from_fn(middleware_v1))
+    //     .layer(middleware::from_fn(middleware_v2));
 
     pub fn task_routes() -> Router<AppState> {
         Router::new()
@@ -52,6 +53,7 @@ async fn main() {
             .route("/", post(create_task))
             .route("/{id}", patch(update_task))
             .route("/{id}", delete(delete_task))
+            .layer(middleware::from_fn(validate_token))
     }
 
     pub fn auth_routes() -> Router<AppState> {
@@ -62,7 +64,8 @@ async fn main() {
 
     let app = Router::new()
         .nest("/auth", auth_routes())
-        .nest("/tasks", task_routes().layer(app_layer))
+        .nest("/tasks", task_routes())
+        // .layer(middleware_layer)
         .with_state(app_state);
 
     let listener = TcpListener::bind("localhost:4000").await.unwrap();
