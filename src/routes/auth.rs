@@ -39,12 +39,22 @@ pub async fn login(
     .ok_or_else(AppError::InvalidLogin)?;
 
     let (username, password_hash) = row;
+
     let verified =
-        bcrypt::verify(&payload.password, &password_hash).map_err(|_| AppError::InvalidLogin())?;
+        tokio::task::spawn_blocking(move || bcrypt::verify(&payload.password, &password_hash))
+            .await
+            .map_err(|_| AppError::InvalidLogin())?
+            .map_err(|_| AppError::InvalidLogin())?;
 
     if !verified {
         return Err(AppError::InvalidLogin());
     }
+
+    // let verified =
+    //     bcrypt::verify(&payload.password, &password_hash).map_err(|_| AppError::InvalidLogin())?;
+    // if !verified {
+    //     return Err(AppError::InvalidLogin());
+    // }
 
     let expiration = chrono::Utc::now()
         .checked_add_signed(Duration::minutes(10))
