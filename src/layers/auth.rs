@@ -8,6 +8,10 @@ use crate::{
     models::auth::{Claim, UserContext},
 };
 
+tokio::task_local! {// hati hati dengan tokio spawn nanti akan hilang karena sudah pindah treat
+    pub static USER_CONTEXT:UserContext;
+}
+
 pub async fn validate_token(mut req: Request, next: Next) -> Result<Response, AppError> {
     let token = req
         .headers()
@@ -24,8 +28,14 @@ pub async fn validate_token(mut req: Request, next: Next) -> Result<Response, Ap
     let claim = decode::<Claim>(token, &decoding_key, &Validation::default())
         .map_err(|_| AppError::InvalidToken())?;
 
-    req.extensions_mut().insert(UserContext {
+    // req.extensions_mut().insert(UserContext {
+    //     username: claim.claims.sub,
+    // });
+    // Ok(next.run(req).await)
+
+    let user_context = UserContext {
         username: claim.claims.sub,
-    });
-    Ok(next.run(req).await)
+    };
+
+    Ok(USER_CONTEXT.scope(user_context, next.run(req)).await)
 }

@@ -7,6 +7,7 @@ use axum::{
 
 use crate::{
     error::AppError,
+    layers::auth::USER_CONTEXT,
     models::{
         auth::UserContext,
         task::{CreateTask, Task, UpdateTask},
@@ -18,16 +19,18 @@ type AppResponse = Result<StatusCode, AppError>;
 
 pub async fn create_task(
     State(app_state): State<AppState>,
-    Extension(user_context): Extension<UserContext>,
+    // Extension(user_context): Extension<UserContext>,
     Json(payload): Json<CreateTask>,
 ) -> Result<Json<Task>, (StatusCode, String)> {
+    let user_ctx = USER_CONTEXT.with(|u| u.clone());
+
     let data_result = sqlx::query_as::<_, Task>(
         "INSERT INTO tasks (title, completed, created_by) VALUES ($1, $2, $3) \
          RETURNING id, title, completed, created_by, created_at, updated_at",
     )
     .bind(payload.title)
     .bind(payload.completed)
-    .bind(user_context.username)
+    .bind(user_ctx.username)
     .fetch_one(&app_state.db)
     .await;
 
