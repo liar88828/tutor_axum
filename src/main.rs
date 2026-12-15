@@ -5,6 +5,8 @@ mod models;
 mod routes;
 mod state;
 
+use std::{net::SocketAddr, os::windows::raw::SOCKET};
+
 use axum::{
     Router,
     http::StatusCode,
@@ -14,6 +16,7 @@ use axum::{
 use dotenvy::var;
 use tokio::net::TcpListener;
 use tower::ServiceBuilder;
+use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
 
 use crate::{
     error::AppError,
@@ -41,7 +44,14 @@ async fn main() {
     migration::prepare_migration(&db_pool)
         .await
         .expect("Can't prepare database migration");
+
     let app_state = AppState { db: db_pool };
+
+    let governor_layer = GovernorConfigBuilder::default()
+        .per_second(5)
+        .burst_size(10)
+        .finish()
+        .expect("Could not builder governor");
 
     // let middleware_layer = ServiceBuilder::new()
     //     .layer(middleware::from_fn(middleware_v1))
@@ -66,9 +76,15 @@ async fn main() {
         .nest("/auth", auth_routes())
         .nest("/tasks", task_routes())
         // .layer(middleware_layer)
-        .with_state(app_state);
+        .with_state(app_state)
+        .layer(GovernorLayer::new(governor_layer));
 
     let listener = TcpListener::bind("localhost:4000").await.unwrap();
 
-    axum::serve(listener, app).await.unwrap()
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .unwrap()
 }
