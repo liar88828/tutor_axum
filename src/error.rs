@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::multipart::MultipartError,
@@ -28,12 +30,17 @@ pub enum AppError {
 
     #[error("Error Io")]
     IoError(#[from] std::io::Error),
+
+    #[error("Validation error: {0}")]
+    ValidationError(#[from] validify::ValidationErrors),
 }
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 struct ErrorResponse {
     status: u16,
     message: String,
+    errors: HashMap<String, Vec<String>>,
 }
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, data) = match &self {
@@ -45,6 +52,7 @@ impl IntoResponse for AppError {
                     ErrorResponse {
                         status: status.as_u16(),
                         message: "A database error occurred".to_string(),
+                        ..Default::default()
                     },
                 )
             }
@@ -55,6 +63,7 @@ impl IntoResponse for AppError {
                     ErrorResponse {
                         status: status.as_u16(),
                         message: error.clone(),
+                        ..Default::default()
                     },
                 )
             }
@@ -63,6 +72,7 @@ impl IntoResponse for AppError {
                 ErrorResponse {
                     status: StatusCode::CONFLICT.as_u16(),
                     message: "Username already exists".to_string(),
+                    ..Default::default()
                 },
             ),
             AppError::InvalidLogin() => {
@@ -72,6 +82,7 @@ impl IntoResponse for AppError {
                     ErrorResponse {
                         status: axum::http::StatusCode::UNAUTHORIZED.as_u16(),
                         message: format!("Login failed"),
+                        ..Default::default()
                     },
                 )
             }
@@ -82,6 +93,7 @@ impl IntoResponse for AppError {
                     ErrorResponse {
                         status: axum::http::StatusCode::UNAUTHORIZED.as_u16(),
                         message: format!("Token Failed"),
+                        ..Default::default()
                     },
                 )
             }
@@ -90,6 +102,7 @@ impl IntoResponse for AppError {
                 ErrorResponse {
                     status: StatusCode::BAD_REQUEST.as_u16(),
                     message: format!("ErrorMultipart : {}", error.to_string()),
+                    ..Default::default()
                 },
             ),
             AppError::IoError(error) => (
@@ -97,8 +110,33 @@ impl IntoResponse for AppError {
                 ErrorResponse {
                     status: StatusCode::BAD_REQUEST.as_u16(),
                     message: format!("Io Error : {}", error.to_string()),
+                    ..Default::default()
                 },
             ),
+            AppError::ValidationError(validation_errors) => {
+                let mut errors: HashMap<String, Vec<String>> = HashMap::new();
+
+                for error in validation_errors.field_errors() {
+                    let Some(field) = error.field_name() else {
+                        continue;
+                    };
+
+                    let Some(message) = error.message() else {
+                        continue;
+                    };
+
+                    let field_errors = errors.entry(field.to_string()).or_default();
+                    field_errors.push(message);
+                }
+                (
+                    StatusCode::BAD_REQUEST,
+                    ErrorResponse {
+                        status: StatusCode::BAD_REQUEST.as_u16(),
+                        message: String::from("Validation Error"),
+                        errors,
+                    },
+                )
+            }
         };
         let body = Json(data);
         (status, body).into_response()

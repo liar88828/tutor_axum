@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use sqlx::prelude::FromRow;
+use validify::Validify;
 
 #[derive(Deserialize, Serialize)]
 pub struct Claim {
@@ -7,8 +8,9 @@ pub struct Claim {
     pub exp: usize,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validify)]
 pub struct LoginRequest {
+    #[validate(length(min = 5, max = 100, message = "Username just 5 - 100"))]
     pub username: String,
     pub password: String,
 }
