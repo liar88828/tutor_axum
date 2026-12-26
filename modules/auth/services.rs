@@ -4,6 +4,7 @@ use axum::{Json, extract::State};
 use chrono::Duration;
 use jsonwebtoken::{EncodingKey, Header};
 use sqlx::PgPool;
+use tracing::instrument;
 
 use crate::{error::AppError, modules::auth::repositories::AuthRepository, state::AppState};
 
@@ -19,6 +20,8 @@ impl AuthService {
             repo: AuthRepository::new(db),
         }
     }
+
+    #[instrument(skip(self, payload),fields(username=%payload.username))]
     pub async fn login(&self, payload: LoginRequest) -> Result<LoginResponse, AppError> {
         let row = self.repo.check_username(&payload.username).await?;
 

@@ -1,4 +1,5 @@
 use axum::{Json, Router, extract::State, routing::post};
+use tracing::instrument;
 use validify::Validate;
 
 use crate::{
@@ -8,7 +9,7 @@ use crate::{
 };
 
 use super::services::register;
-
+#[instrument(skip(app_state, payload), fields(title = "dari login state"))]
 pub async fn login(
     State(app_state): State<AppState>,
     Json(payload): Json<LoginRequest>,

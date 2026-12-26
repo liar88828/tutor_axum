@@ -6,7 +6,7 @@ mod modules;
 mod routes;
 mod state;
 
-use std::{net::SocketAddr, os::windows::raw::SOCKET};
+use std::net::SocketAddr;
 
 use axum::{
     Router,
@@ -16,12 +16,12 @@ use axum::{
 };
 use dotenvy::var;
 use tokio::net::TcpListener;
-use tower::ServiceBuilder;
 use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
+use tower_http::trace::TraceLayer;
+use tracing_subscriber::EnvFilter;
 
 use crate::{
     error::AppError,
-    layers::customers::{middleware_v1, middleware_v2},
     modules::auth::{layers::validate_token, routes::router as auth_routes, services::AuthService},
     routes::task::{create_task, delete_task, list_task, update_task, upload},
     state::AppState,
@@ -32,6 +32,13 @@ pub type AppResponse = Result<StatusCode, AppError>;
 #[tokio::main]
 async fn main() {
     dotenvy::dotenv().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::from_default_env())
+        .with_span_events(
+            tracing_subscriber::fmt::format::FmtSpan::NEW
+                | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
+        )
+        .init();
 
     let data_url = var("DATABASE_URL").expect("DATABASE_URL must be set");
 
@@ -77,9 +84,12 @@ async fn main() {
         .nest("/tasks", task_routes())
         // .layer(middleware_layer)
         .with_state(app_state)
-        .layer(GovernorLayer::new(governor_layer));
+        .layer(GovernorLayer::new(governor_layer))
+        .layer(TraceLayer::new_for_http());
 
-    let listener = TcpListener::bind("localhost:4000").await.unwrap();
+    let addr = "localhost:4000";
+    let listener = TcpListener::bind(addr).await.unwrap();
+    tracing::info!(address=%addr,text="Server running");
 
     axum::serve(
         listener,
