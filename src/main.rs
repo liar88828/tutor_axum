@@ -20,11 +20,13 @@ use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
 
 use crate::{
     error::AppError,
-    layers::auth::validate_token,
-    layers::customers::{middleware_v1, middleware_v2},
+    layers::{
+        auth::validate_token,
+        customers::{middleware_v1, middleware_v2},
+    },
     routes::{
         auth::{login, register},
-        task::{create_task, delete_task, list_task, update_task},
+        task::{create_task, delete_task, list_task, update_task, upload},
     },
     state::AppState,
 };
@@ -41,11 +43,16 @@ async fn main() {
         .await
         .expect("Can't Connect the database");
 
+    let storage_path = var("STORAGE_PATH").expect("STORAGE_PATH must be set");
+
     migration::prepare_migration(&db_pool)
         .await
         .expect("Can't prepare database migration");
 
-    let app_state = AppState { db: db_pool };
+    let app_state = AppState {
+        db: db_pool,
+        storage_path,
+    };
 
     let governor_layer = GovernorConfigBuilder::default()
         .per_second(5)
@@ -63,6 +70,7 @@ async fn main() {
             .route("/", post(create_task))
             .route("/{id}", patch(update_task))
             .route("/{id}", delete(delete_task))
+            .route("/upload", post(upload))
             .layer(middleware::from_fn(validate_token))
     }
 
@@ -73,6 +81,7 @@ async fn main() {
     }
 
     let app = Router::new()
+        .route("/ping", get(|| async { "pong" }))
         .nest("/auth", auth_routes())
         .nest("/tasks", task_routes())
         // .layer(middleware_layer)

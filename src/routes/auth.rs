@@ -1,29 +1,45 @@
 use std::env;
 
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{Json, extract::State};
 use chrono::Duration;
 use jsonwebtoken::{EncodingKey, Header};
 
 use crate::{
     error::AppError,
-    models::auth::{Claim, LoginRequest, LoginResponse, RegisterRequest},
+    models::auth::{Claim, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse},
     state::AppState,
 };
 
 pub async fn register(
     State(app_state): State<AppState>,
     Json(payload): Json<RegisterRequest>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Json<RegisterResponse>, AppError> {
     let password_hash = bcrypt::hash(&payload.password, bcrypt::DEFAULT_COST)
         .map_err(|_| AppError::InvalidLogin())?;
 
-    sqlx::query("INSERT INTO users (username, password) VALUES ($1, $2)")
+    let insert_result = sqlx::query("INSERT INTO users (username, password) VALUES ($1, $2)")
         .bind(payload.username)
         .bind(password_hash)
         .execute(&app_state.db)
-        .await?;
+        .await;
 
-    Ok(StatusCode::CREATED)
+    if let Err(error) = insert_result {
+        let username_conflict = error
+            .as_database_error()
+            .is_some_and(|db_error| {
+                db_error.code().as_deref() == Some("23505")
+                    && db_error.constraint() == Some("users_username_key")
+            });
+
+        if username_conflict {
+            return Err(AppError::UsernameTaken);
+        }
+        return Err(AppError::DatabaseError(error));
+    }
+
+    Ok(Json(RegisterResponse {
+        message: "Registration successful".to_string(),
+    }))
 }
 
 pub async fn login(

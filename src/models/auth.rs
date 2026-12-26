@@ -21,6 +21,11 @@ pub struct RegisterRequest {
 }
 
 #[derive(Serialize)]
+pub struct RegisterResponse {
+    pub message: String,
+}
+
+#[derive(Serialize)]
 pub struct LoginResponse {
     pub token: String,
 }
