@@ -2,6 +2,7 @@ mod error;
 mod layers;
 mod migration;
 mod models;
+mod modules;
 mod routes;
 mod state;
 
@@ -20,14 +21,9 @@ use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
 
 use crate::{
     error::AppError,
-    layers::{
-        auth::validate_token,
-        customers::{middleware_v1, middleware_v2},
-    },
-    routes::{
-        auth::{login, register},
-        task::{create_task, delete_task, list_task, update_task, upload},
-    },
+    layers::customers::{middleware_v1, middleware_v2},
+    modules::auth::{layers::validate_token, routes::router as auth_routes, services::AuthService},
+    routes::task::{create_task, delete_task, list_task, update_task, upload},
     state::AppState,
 };
 
@@ -50,8 +46,9 @@ async fn main() {
         .expect("Can't prepare database migration");
 
     let app_state = AppState {
-        db: db_pool,
+        db: db_pool.clone(),
         storage_path,
+        auth_service: AuthService::new(db_pool.clone()),
     };
 
     let governor_layer = GovernorConfigBuilder::default()
@@ -72,12 +69,6 @@ async fn main() {
             .route("/{id}", delete(delete_task))
             .route("/upload", post(upload))
             .layer(middleware::from_fn(validate_token))
-    }
-
-    pub fn auth_routes() -> Router<AppState> {
-        Router::new()
-            .route("/login", post(login))
-            .route("/register", post(register))
     }
 
     let app = Router::new()

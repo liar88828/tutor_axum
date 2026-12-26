@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    layers::auth::USER_CONTEXT,
+    modules::auth::layers::USER_CONTEXT,
     models::task::{CreateTask, Task, UpdateTask},
     state::AppState,
 };
